@@ -56,7 +56,12 @@ Every transaction is prepared unsigned. Nothing is signed or submitted.
    - refuelling at a pellet: `gather_fuel`;
    - refuelling and collecting a pellet's sponsor token: `gather_token`;
    - claiming the prize at the centre: `mine_asteria`;
-   - leaving the game or recovering the ship's lovelace: `quit_game`.
+   - leaving the game: `quit_game`.
+
+   No transaction returns a ship's lovelace to the user: `quit_game` and
+   `mine_asteria` leave it in an output at the Spacetime validator. When the
+   user asks for their ship's ADA back, tell them so before offering
+   `quit_game`.
 2. Every transaction but `create_ship` needs an existing ship. Ask which ship
    the user means when their wallet holds more than one Pilot token.
 3. Check every address the user gives against the deployment's network, which
@@ -116,7 +121,9 @@ carry: the minimum spawn distance from the centre, the maximum speed, the
 maximum Fuel a ship can hold and the share of the pool a mine may take. When
 resolution fails with a script failure, check the rule the request is most
 likely to break, tell the user which one, and ask for a corrected value.
-Never guess a rule's value.
+Never guess a rule's value. Check first the rules each transaction below
+states with values you can read, such as the ship's last-move time and a
+gather of at least 1 Fuel.
 
 ### `create_ship`
 
@@ -159,8 +166,17 @@ fixed by the protocol; neither is an argument.
   Compute it; never ask for it. The ship must hold at least that much Fuel;
   when it does not, offer a shorter move or `gather_fuel` first.
 - `since_slot`: the lower bound of the validity window. It must not be
-  earlier than the slot of the ship's `last_move_latest_time`, and must not
-  be later than the current tip.
+  earlier than the ship's `last_move_latest_time`: take the first slot whose
+  start time is at or after it, rounding up, never down. It must not be
+  later than the current tip. The earliest allowed slot gives the widest
+  window for the same `until_slot`.
+
+  **A ship that moved recently is not yet free.** The ship cannot move,
+  gather or mine until its `last_move_latest_time` has passed: minutes after
+  `create_ship`, and after `move_ship` the end of that move's window, which
+  can be hours. When `last_move_latest_time` is later than the current tip,
+  no valid `since_slot` exists yet. Tell the user the time the ship becomes
+  free, and prepare the transaction after then.
 - `until_slot`: the upper bound of the validity window, after the current
   tip. The window must be long enough for the distance at the game's maximum
   speed: a longer move needs a wider window. If resolution fails on speed,
@@ -176,11 +192,16 @@ fixed by the protocol; neither is an argument.
 - `pellet_ref`: the output reference `<tx hash>#<index>` of a pellet whose
   datum `pos_x` and `pos_y` equal the ship's (dependency `pellet-utxo`). When
   no pellet sits at the ship's coordinates, tell the user to move there first.
-- `p_amount`: the Fuel to take. It cannot exceed the Fuel the pellet holds,
-  and the ship's Fuel after gathering cannot exceed the game's maximum. Ask
-  the user, offering the most the ship can take.
-- `since_slot`: the lower bound of the validity window: not earlier than the
-  slot of the ship's `last_move_latest_time`, not later than the current tip.
+- `p_amount`: the Fuel to take. It must be at least 1 and cannot exceed the
+  Fuel the pellet holds, and the ship's Fuel after gathering cannot exceed
+  the game's maximum. Ask the user how much to take. When the ship already
+  holds the game's maximum, or the pellet holds no Fuel, neither gather
+  transaction can be prepared: tell the user the ship must burn Fuel by
+  moving first, or choose another pellet.
+- `since_slot`: the lower bound of the validity window, chosen as in
+  `move_ship`: not earlier than the ship's `last_move_latest_time`, rounded
+  up to a slot, and not later than the current tip. A ship that is not yet
+  free cannot gather; see `move_ship`.
 
 ### `gather_token`
 
@@ -189,8 +210,9 @@ fixed by the protocol; neither is an argument.
 - `ship_name`, `pilot_name`: as in `move_ship` (dependency `ship-state`).
 - `pellet_ref`: a pellet at the ship's coordinates, as in `gather_fuel`, that
   also holds a sponsor token (dependency `pellet-utxo`).
-- `fuel_amount`: the Fuel to take, under the same limits as `p_amount` in
-  `gather_fuel`.
+- `fuel_amount`: the Fuel to take, at least 1, under the same limits as
+  `p_amount` in `gather_fuel`. When the ship is full or the pellet holds no
+  Fuel, this transaction cannot be prepared either.
 - `token_policy_hash`, `token_name`: the policy ID and asset name of the
   sponsor token, as hex, read from the pellet's value. When the pellet holds
   several, ask the user which one they want.

@@ -123,7 +123,8 @@ resolution fails with a script failure, check the rule the request is most
 likely to break, tell the user which one, and ask for a corrected value.
 Never guess a rule's value. Check first the rules each transaction below
 states with values you can read, such as the ship's last-move time and a
-gather of at least 1 Fuel.
+gather of at least 1 Fuel. `gather_fuel` says how to tell a full ship
+without reading the maximum.
 
 ### `create_ship`
 
@@ -193,11 +194,19 @@ fixed by the protocol; neither is an argument.
   datum `pos_x` and `pos_y` equal the ship's (dependency `pellet-utxo`). When
   no pellet sits at the ship's coordinates, tell the user to move there first.
 - `p_amount`: the Fuel to take. It must be at least 1 and cannot exceed the
-  Fuel the pellet holds, and the ship's Fuel after gathering cannot exceed
-  the game's maximum. Ask the user how much to take. When the ship already
-  holds the game's maximum, or the pellet holds no Fuel, neither gather
-  transaction can be prepared: tell the user the ship must burn Fuel by
-  moving first, or choose another pellet.
+  Fuel the pellet holds, read from the pellet's value. The ship's Fuel after
+  gathering also cannot exceed the game's maximum, which you cannot read:
+  never take the initial Fuel, or any other number, as that maximum. Ask the
+  user how much to take; for "fill up", start from the Fuel the pellet holds.
+  - When the pellet holds no Fuel, neither gather transaction can be
+    prepared at it: tell the user to choose another pellet. Moving first does
+    not help.
+  - When resolution fails on a free ship (see `move_ship`) at a pellet that
+    holds at least the amount asked, the ship's capacity is the limit. Lower
+    the amount toward 1 and prepare again, and tell the user the ship cannot
+    hold more.
+  - When even 1 Fuel fails there, the ship is full: tell the user the ship
+    must burn Fuel by moving first. Another pellet does not help.
 - `since_slot`: the lower bound of the validity window, chosen as in
   `move_ship`: not earlier than the ship's `last_move_latest_time`, rounded
   up to a slot, and not later than the current tip. A ship that is not yet
@@ -210,9 +219,10 @@ fixed by the protocol; neither is an argument.
 - `ship_name`, `pilot_name`: as in `move_ship` (dependency `ship-state`).
 - `pellet_ref`: a pellet at the ship's coordinates, as in `gather_fuel`, that
   also holds a sponsor token (dependency `pellet-utxo`).
-- `fuel_amount`: the Fuel to take, at least 1, under the same limits as
-  `p_amount` in `gather_fuel`. When the ship is full or the pellet holds no
-  Fuel, this transaction cannot be prepared either.
+- `fuel_amount`: the Fuel to take, at least 1, under the same limits and
+  with the same handling as `p_amount` in `gather_fuel`. A pellet with no
+  Fuel cannot give its sponsor token: choose another pellet. A full ship
+  cannot take one either: move first.
 - `token_policy_hash`, `token_name`: the policy ID and asset name of the
   sponsor token, as hex, read from the pellet's value. When the pellet holds
   several, ask the user which one they want.

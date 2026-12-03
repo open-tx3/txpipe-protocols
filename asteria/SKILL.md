@@ -71,10 +71,11 @@ Every transaction is prepared unsigned. Nothing is signed or submitted.
    network.
 4. Ask for a payment address. A stake (reward) address cannot hold the Pilot
    token or pay fees.
-5. The protocol is a game: every rule below is enforced by its validators when
-   the transaction is resolved. Read the chain state the transaction depends
-   on before preparing it, because most arguments are derived from it rather
-   than chosen.
+5. The protocol is a game: its validators enforce every rule below, but only
+   when the user's wallet or the chain checks the signed transaction.
+   Preparing it does not run them. Read the chain state the transaction
+   depends on before preparing it, because most arguments are derived from it
+   rather than chosen, and check every rule you can before preparing.
 
 ## Units
 
@@ -116,15 +117,36 @@ The party `player` is the user's own payment address (dependency
 and receives the change. The interface also lists the party `admin`, but
 none of these transactions uses it; never ask for it.
 
+Preparation does not run the validators. A transaction that breaks a game
+rule still prepares; the breach shows only when the user's wallet or the
+chain checks the signed transaction, as a script failure. Before preparing,
+check every rule each transaction below states with values you can read,
+such as the ship's last-move time, the Fuel a move burns and a gather of at
+least 1 Fuel.
+
 The validators also enforce game rules whose values the interface does not
 carry: the minimum spawn distance from the centre, the maximum speed, the
-maximum Fuel a ship can hold and the share of the pool a mine may take. When
-resolution fails with a script failure, check the rule the request is most
-likely to break, tell the user which one, and ask for a corrected value.
-Never guess a rule's value. Check first the rules each transaction below
-states with values you can read, such as the ship's last-move time and a
-gather of at least 1 Fuel. `gather_fuel` says how to tell a full ship
+maximum Fuel a ship can hold and the share of the pool a mine may take.
+Never guess a rule's value, and never state one. When the transaction you
+prepare is subject to one of these rules, tell the user that the chain
+checks it when they submit.
+
+A script failure is one the user reports from their wallet or the chain, or
+one the consumer reports at preparation. On a script failure, re-read the
+chain state the transaction used, check the readable rules again, then
+check the rule the request is most likely to break; tell the user which one
+and ask for a corrected value. `gather_fuel` says how to tell a full ship
 without reading the maximum.
+
+Other preparation failures are not game rules, and neither means the ship
+is full or must move:
+
+- An input that cannot be resolved was spent or does not exist. Re-read the
+  ship, pellet or Asteria UTxO and prepare again; when a pellet is gone,
+  choose another.
+- Insufficient funds means the user's address lacks the ADA for the fee, the
+  collateral and the minimum ADA of each output it receives. Ask the user to
+  add ADA to it.
 
 ### `create_ship`
 
@@ -134,8 +156,8 @@ without reading the maximum.
   about 6 ADA in total. It receives the new Pilot token.
 - `p_pos_x`, `p_pos_y`: the spawn coordinates. Ask the user. The Manhattan
   distance `|p_pos_x| + |p_pos_y|` must be at least the game's minimum spawn
-  distance; if resolution fails on it, ask for coordinates farther from
-  `(0, 0)`.
+  distance, which the chain checks at submission; on a script failure, ask
+  for coordinates farther from `(0, 0)`.
 - `ship_name`: `SHIP` followed by the current `ship_counter` in decimal, as
   hex (dependency `ship-counter`). With a counter of 66 it is `SHIP66`, hex
   `534849503636`. Never ask the user for it.
@@ -180,8 +202,8 @@ fixed by the protocol; neither is an argument.
   free, and prepare the transaction after then.
 - `until_slot`: the upper bound of the validity window, after the current
   tip. The window must be long enough for the distance at the game's maximum
-  speed: a longer move needs a wider window. If resolution fails on speed,
-  widen the window or shorten the move.
+  speed, which the chain checks at submission: a longer move needs a wider
+  window. On a script failure, widen the window or shorten the move.
 - `last_move_timestamp`: the POSIX time in milliseconds of `until_slot`,
   rounded up to the next second if needed.
 
@@ -191,22 +213,29 @@ fixed by the protocol; neither is an argument.
   the fee.
 - `ship_name`, `pilot_name`: as in `move_ship` (dependency `ship-state`).
 - `pellet_ref`: the output reference `<tx hash>#<index>` of a pellet whose
-  datum `pos_x` and `pos_y` equal the ship's (dependency `pellet-utxo`). When
-  no pellet sits at the ship's coordinates, tell the user to move there first.
+  datum `pos_x` and `pos_y` equal the ship's (dependency `pellet-utxo`), and
+  whose datum `shipyard_policy` equals the policy ID of the user's Ship
+  token. A pellet with another `shipyard_policy` belongs to another game and
+  cannot be used. When no such pellet sits at the ship's coordinates, tell
+  the user to move there first.
 - `p_amount`: the Fuel to take. It must be at least 1 and cannot exceed the
   Fuel the pellet holds, read from the pellet's value. The ship's Fuel after
   gathering also cannot exceed the game's maximum, which you cannot read:
   never take the initial Fuel, or any other number, as that maximum. Ask the
   user how much to take; for "fill up", start from the Fuel the pellet holds.
+  Tell the user the chain checks the ship's capacity at submission.
   - When the pellet holds no Fuel, neither gather transaction can be
     prepared at it: tell the user to choose another pellet. Moving first does
     not help.
-  - When resolution fails on a free ship (see `move_ship`) at a pellet that
-    holds at least the amount asked, the ship's capacity is the limit. Lower
-    the amount toward 1 and prepare again, and tell the user the ship cannot
-    hold more.
-  - When even 1 Fuel fails there, the ship is full: tell the user the ship
-    must burn Fuel by moving first. Another pellet does not help.
+  - On a script failure (see Argument preparation) for a gather on a free
+    ship (see `move_ship`), re-read the pellet first. When it is spent or
+    holds less than the amount asked, choose another pellet or lower the
+    amount to what it holds, and prepare again.
+  - When the pellet still holds at least the amount asked, the ship's
+    capacity is the limit. Lower the amount toward 1 and prepare again, and
+    tell the user the ship cannot hold more.
+  - When even 1 Fuel fails that way, the ship is full: tell the user the
+    ship must burn Fuel by moving first. Another pellet does not help.
 - `since_slot`: the lower bound of the validity window, chosen as in
   `move_ship`: not earlier than the ship's `last_move_latest_time`, rounded
   up to a slot, and not later than the current tip. A ship that is not yet
@@ -312,9 +341,12 @@ exact bytes. Tell the user what the summary shows for the transaction:
 In every case the Pilot token returns to the user's wallet, and the fee is
 paid from the user's address.
 
-The summary proves what these bytes would do if signed and submitted now. It
-does not prove that the ship, pellet or Asteria UTxO is still unspent when the
-user signs, or that the validity window is still open. Tell the user to check
+The summary shows what these bytes would do if the wallet and the chain
+accept them. It does not prove that they will: preparation does not run the
+validators, so a broken game rule shows only as a script failure when the
+signed transaction is checked. Nor does it prove that the ship, pellet or
+Asteria UTxO is still unspent when the user signs, or that the validity
+window is still open. Tell the user to check
 in their wallet, before signing, that it is on the deployment's network, that
 the amounts and the Pilot token match what they asked for, and that the fee
 is acceptable, and to sign before the window closes.

@@ -4,6 +4,8 @@
 
 This tx3 covers the full player-facing flow: spawning a ship, moving across the grid, gathering fuel and prize tokens from pellets, mining the central Asteria, and quitting the game.
 
+An AI assistant that prepares these transactions for a user reads the consumption skill in [`SKILL.md`](./SKILL.md), published with the protocol from version 0.1.1.
+
 ## Overview
 
 State lives in UTxOs at three Plutus validators:
@@ -80,6 +82,20 @@ Several values must be prepared off-chain before invoking transactions.
 | `ship_fuel: Int` | Current Fuel balance on the ship UTxO (must be burned exactly). |
 | `mine_amount: Int` (mine_asteria only) | ADA to withdraw from the Asteria UTxO; bounded by the on-chain payout cap. |
 | `since_slot: Int` | Validity-window lower bound. |
+
+## Documented operation
+
+`create_ship` is this protocol's documented operation. [`invoke-args/create_ship.json`](./invoke-args/create_ship.json) is the argument shape used to resolve it on mainnet, alongside the `player` party: a funded key address (about 6 ADA covers the fee, the 1 ADA ship fee and the two new outputs).
+
+Several values come from the chain and must be bound again before each run:
+
+| Argument | Bound to |
+|---|---|
+| `ship_name`, `pilot_name` | Hex of `SHIP<n>` and `PILOT<n>`, where `n` is the current `ship_counter` in the Asteria UTxO's datum. |
+| `tip_slot` | A slot a few minutes after the current chain tip. |
+| `last_move_timestamp` | The POSIX time in milliseconds of `tip_slot`. |
+
+`p_pos_x` and `p_pos_y` (here `(25, 25)`) can stay as they are, since they satisfy the minimum distance from the centre. Resolving the transaction neither signs nor submits it.
 
 ## References
 

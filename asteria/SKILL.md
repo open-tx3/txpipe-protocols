@@ -132,21 +132,32 @@ prepare is subject to one of these rules, tell the user that the chain
 checks it when they submit.
 
 A script failure is one the user reports from their wallet or the chain, or
-one the consumer reports at preparation. On a script failure, re-read the
-chain state the transaction used, check the readable rules again, then
-check the rule the request is most likely to break; tell the user which one
-and ask for a corrected value. `gather_fuel` says how to tell a full ship
-without reading the maximum.
+one the consumer reports at preparation. A rejection because the validity
+window has closed or an input was already spent is not a script failure:
+re-read the chain state and prepare the transaction again with the values
+the user chose. On a script failure, re-read the chain state the
+transaction used, check the readable rules again, then check the rule the
+request is most likely to break; tell the user which one and ask for a
+corrected value. `gather_fuel` says how to tell a full ship without reading
+the maximum.
 
-Other preparation failures are not game rules, and neither means the ship
-is full or must move:
+Other preparation failures are not game rules, and none of them means the
+ship is full or must move. Act on the input the failure names, whatever the
+consumer calls the failure (an input it cannot resolve, or insufficient
+funds):
 
-- An input that cannot be resolved was spent or does not exist. Re-read the
-  ship, pellet or Asteria UTxO and prepare again; when a pellet is gone,
-  choose another.
-- Insufficient funds means the user's address lacks the ADA for the fee, the
-  collateral and the minimum ADA of each output it receives. Ask the user to
-  add ADA to it.
+- `payment`, `pilot` or `collateral`, the user's own address: where the
+  transaction needs the Pilot token, first check that the address holds the
+  one named by `pilot_name`. When it does not, ask for the address that
+  holds it. Otherwise the address lacks the ADA for the fee, the collateral
+  and the minimum ADA of each output it receives: ask the user to add ADA to
+  it.
+- `ship`: no ship at the Spacetime validator holds the Ship token named by
+  `ship_name`. The ship was quit or mined, or the names are wrong. Re-read
+  `ship-state`; when the ship no longer exists, tell the user that its Pilot
+  token alone cannot play, and offer `create_ship`.
+- `asteria` or `pellet`: the UTxO was spent or does not exist. Re-read it and
+  prepare again; when a pellet is gone, choose another.
 
 ### `create_ship`
 
@@ -232,8 +243,11 @@ fixed by the protocol; neither is an argument.
     holds less than the amount asked, choose another pellet or lower the
     amount to what it holds, and prepare again.
   - When the pellet still holds at least the amount asked, the ship's
-    capacity is the limit. Lower the amount toward 1 and prepare again, and
-    tell the user the ship cannot hold more.
+    capacity is the limit. Every new attempt is a new transaction the user
+    must sign and submit, so tell them so and ask before preparing another.
+    Lower the amount toward 1 by halving it, rounding down, so a few
+    attempts are enough, and tell the user the ship cannot hold more than
+    they asked.
   - When even 1 Fuel fails that way, the ship is full: tell the user the
     ship must burn Fuel by moving first. Another pellet does not help.
 - `since_slot`: the lower bound of the validity window, chosen as in

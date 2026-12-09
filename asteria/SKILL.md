@@ -132,14 +132,28 @@ prepare is subject to one of these rules, tell the user that the chain
 checks it when they submit.
 
 A script failure is one the user reports from their wallet or the chain, or
-one the consumer reports at preparation. A rejection because the validity
-window has closed or an input was already spent is not a script failure:
-re-read the chain state and prepare the transaction again with the values
-the user chose. On a script failure, re-read the chain state the
-transaction used, check the readable rules again, then check the rule the
-request is most likely to break; tell the user which one and ask for a
-corrected value. `gather_fuel` says how to tell a full ship without reading
-the maximum.
+one the consumer reports at preparation. On a script failure, re-read the
+chain state the transaction used, check the readable rules again, then check
+the rule the request is most likely to break; tell the user which one and
+ask for a corrected value. `gather_fuel` says how to tell a full ship
+without reading the maximum.
+
+A rejection because the validity window has closed or an input was already
+spent is not a script failure: re-read the chain state. An earlier submit
+of the same transaction, or the wallet's retry, may already have landed, so
+before preparing again check whether the chain already shows its effect:
+
+- `create_ship`: the address holds the Pilot token named by the
+  `pilot_name` that transaction used.
+- `gather_fuel` and `gather_token`: the ship's Fuel grew by the amount
+  gathered since the state that transaction read, and for `gather_token`
+  the address holds the sponsor token.
+- `move_ship`: the ship is at the target coordinates.
+- `mine_asteria` and `quit_game`: the ship no longer exists.
+
+When it does, tell the user what the chain shows and do not prepare the
+transaction again. Otherwise prepare it again with the values the user
+chose.
 
 Other preparation failures are not game rules, and none of them means the
 ship is full or must move. Act on the input the failure names, whatever the
@@ -149,9 +163,13 @@ funds):
 - `payment`, `pilot` or `collateral`, the user's own address: where the
   transaction needs the Pilot token, first check that the address holds the
   one named by `pilot_name`. When it does not, ask for the address that
-  holds it. Otherwise the address lacks the ADA for the fee, the collateral
-  and the minimum ADA of each output it receives: ask the user to add ADA to
-  it.
+  holds it. Otherwise the address needs the ADA for the fee, the collateral
+  and the minimum ADA of each output it receives, and besides that a
+  separate UTxO holding only ADA for the collateral: a UTxO taken as
+  collateral cannot also pay. When the address holds enough ADA in total,
+  ask the user to send a few ADA to their own address, which makes a
+  second, ADA-only UTxO, and prepare again; adding ADA is not needed. When
+  it does not, ask the user to add ADA to it.
 - `ship`: no ship at the Spacetime validator holds the Ship token named by
   `ship_name`. The ship was quit or mined, or the names are wrong. Re-read
   `ship-state`; when the ship no longer exists, tell the user that its Pilot
@@ -174,7 +192,9 @@ funds):
   `534849503636`. Never ask the user for it.
 - `pilot_name`: `PILOT` followed by the same counter, as hex: `PILOT66` is
   `50494c4f543636`. If another ship is created before the user signs, the
-  counter moves on and the transaction must be prepared again.
+  counter moves on and the transaction must be prepared again. The user's
+  own `create_ship` also moves it: when the address already holds that
+  Pilot token, the ship exists; do not prepare another.
 - `tip_slot`: the upper bound of the validity window, a slot a few minutes
   after the current tip (dependency `chain-tip`). The user must sign and
   submit before it passes. Tell them the deadline as a time.
